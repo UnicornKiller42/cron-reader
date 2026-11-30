@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cron reader</title>
+  <meta name="description" content="Type a five-part cron schedule and see what it means, plus the next times it runs.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314573c'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3efe6;
+      --card: #fffdf8;
+      --ink: #221c16;
+      --muted: #4e463c;
+      --line: #e3d8c8;
+      --accent: #14573c;
+      --chip: #efe6d6;
+      --chip-line: #ddcfb8;
+      --danger: #6b2420;
+      --danger-bg: #f8ebe6;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 1.05rem;
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 2.75rem 1.25rem 3.5rem;
+    }
+
+    h1 {
+      margin: 0 0 0.4rem;
+      font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+      font-size: 2.4rem;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .lede {
+      margin: 0 0 1.75rem;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    label, .examples-label, h2 {
+      display: block;
+      margin: 0 0 0.4rem;
+      font-size: 0.92rem;
+      font-weight: 650;
+    }
+
+    input {
+      width: 100%;
+      padding: 0.75rem 0.85rem;
+      border: 1px solid var(--chip-line);
+      border-radius: 0.65rem;
+      background: var(--card);
+      color: var(--ink);
+      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 1rem;
+      line-height: 1.4;
+    }
+
+    input:focus {
+      outline: 3px solid #c9e3d4;
+      border-color: var(--accent);
+    }
+
+    .hint, .note, #zone {
+      margin: 0.45rem 0 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .examples-label { margin-top: 1.15rem; }
+
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    button {
+      border: 1px solid var(--chip-line);
+      border-radius: 999px;
+      background: var(--chip);
+      color: var(--ink);
+      padding: 0.4rem 0.75rem;
+      font: inherit;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    button:hover { background: #e7dcc8; }
+
+    button:focus-visible {
+      outline: 3px solid #c9e3d4;
+      outline-offset: 2px;
+    }
+
+    #result {
+      margin-top: 1.4rem;
+      padding: 1.2rem 1.25rem 1.3rem;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 0.85rem;
+    }
+
+    .summary {
+      margin: 0;
+      font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+      font-size: 1.45rem;
+      line-height: 1.35;
+    }
+
+    #upcoming { margin-top: 1.15rem; }
+
+    h2 { margin-bottom: 0.2rem; }
+
+    ol {
+      margin: 0.55rem 0 0;
+      padding-left: 1.25rem;
+    }
+
+    li { margin: 0.28rem 0; }
+
+    .error {
+      margin: 0;
+      padding: 0.75rem 0.85rem;
+      border-radius: 0.6rem;
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+
+    #loading { margin: 0; }
+
+    .note { margin-top: 1.5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Cron reader</h1>
+    <p class="lede">Type a five-part schedule and see what it means, plus the next times it runs.</p>
+
+    <form id="schedule-form">
+      <label for="schedule">Schedule</label>
+      <input id="schedule" name="schedule" value="*/15 9-17 * * 1-5" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="hint">Minute, hour, day of the month, month, and day of the week.</p>
+      <p class="examples-label" id="examples-label">Examples</p>
+      <div class="examples" role="group" aria-labelledby="examples-label">
+        <button type="button" data-expr="* * * * *">Every minute</button>
+        <button type="button" data-expr="0 * * * *">Hourly</button>
+        <button type="button" data-expr="0 0 * * *">Daily at midnight</button>
+        <button type="button" data-expr="0 9 * * 1-5">Weekdays at 9</button>
+        <button type="button" data-expr="0 0 1 * *">First of the month</button>
+        <button type="button" data-expr="*/15 9-17 * * 1-5">Weekday work hours</button>
+      </div>
+    </form>
+
+    <section id="result" aria-live="polite">
+      <p id="loading">Loading the schedule reader…</p>
+      <div id="answer" hidden>
+        <p id="summary" class="summary"></p>
+        <p id="error" class="error" hidden></p>
+        <div id="upcoming">
+          <h2>Next five runs</h2>
+          <p id="zone"></p>
+          <ol id="runs"></ol>
+        </div>
+      </div>
+    </section>
+    <p class="note">The schedule is read on this page. Nothing you type is sent anywhere.</p>
+    <noscript><p class="error">This page needs JavaScript to read the schedule.</p></noscript>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+  <script>
+    const input = document.querySelector("#schedule");
+    const loading = document.querySelector("#loading");
+    const answer = document.querySelector("#answer");
+    const summary = document.querySelector("#summary");
+    const errorBox = document.querySelector("#error");
+    const upcoming = document.querySelector("#upcoming");
+    const runs = document.querySelector("#runs");
+    const zone = document.querySelector("#zone");
+    const pyodideIndex = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+
+    let ready = false;
+    let reader = null;
+
+    zone.textContent = "Times shown in " + localZoneName() + ".";
+
+    function localZoneName() {
+      let zoneId = "your local timezone";
+      try {
+        zoneId = Intl.DateTimeFormat().resolvedOptions().timeZone || zoneId;
+      } catch (ignore) {
+        return zoneId;
+      }
+      let longName = "";
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZoneName: "long"
+        }).formatToParts(new Date());
+        const found = parts.find((part) => part.type === "timeZoneName");
+        longName = found ? found.value : "";
+      } catch (ignore) {
+        longName = "";
+      }
+      if (longName && longName !== zoneId) {
+        return longName + " (" + zoneId + ")";
+      }
+      return zoneId;
+    }
+
+    function showProblem(message) {
+      summary.hidden = true;
+      upcoming.hidden = true;
+      errorBox.hidden = false;
+      errorBox.textContent = message;
+      input.setAttribute("aria-invalid", "true");
+    }
+
+    function showSchedule(data) {
+      errorBox.hidden = true;
+      summary.hidden = false;
+      upcoming.hidden = false;
+      summary.textContent = data.description;
+      input.setAttribute("aria-invalid", "false");
+      runs.replaceChildren();
+      data.runs.forEach((text) => {
+        const item = document.createElement("li");
+        item.textContent = text;
+        runs.appendChild(item);
+      });
+    }
+
+    function evaluate() {
+      if (!ready) {
+        return;
+      }
+      let data;
+      try {
+        const now = new Date();
+        const raw = reader(
+          input.value,
+          now.getFullYear(),
+          now.getMonth() + 1,
+          now.getDate(),
+          now.getHours(),
+          now.getMinutes(),
+          now.getSeconds(),
+          5
+        );
+        const text = String(raw);
+        if (raw && typeof raw.destroy === "function") {
+          raw.destroy();
+        }
+        data = JSON.parse(text);
+      } catch (ignore) {
+        showProblem("The schedule reader hit a problem. Refresh the page and try again.");
+        return;
+      }
+      if (!data || !data.ok) {
+        showProblem((data && data.error) || "That schedule could not be read.");
+        return;
+      }
+      showSchedule(data);
+    }
+
+    document.querySelector("#schedule-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      evaluate();
+    });
+    input.addEventListener("input", evaluate);
+    document.querySelectorAll("[data-expr]").forEach((button) => {
+      button.addEventListener("click", () => {
+        input.value = button.getAttribute("data-expr");
+        input.focus();
+        evaluate();
+      });
+    });
+
+    async function start() {
+      try {
+        const pyodide = await loadPyodide({ indexURL: pyodideIndex });
+        const response = await fetch("cron_reader.py");
+        if (!response.ok) {
+          throw new Error("missing python");
+        }
+        await pyodide.runPythonAsync(await response.text());
+        reader = pyodide.globals.get("read_schedule");
+        ready = true;
+        loading.hidden = true;
+        answer.hidden = false;
+        evaluate();
+      } catch (ignore) {
+        loading.textContent = "The schedule reader could not be loaded. Check your connection and refresh the page.";
+        loading.className = "error";
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>
