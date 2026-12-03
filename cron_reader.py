@@ -155,6 +155,78 @@ def read_schedule(expression, year, month, day, hour, minute, second, count=5):
     )
 
 
+def week_heat(expression, start, days=7):
+    """Count runs per hour for ``days`` calendar days, starting with the day of ``start``.
+
+    Each day lists 24 hourly run counts and a 0 to 4 level for shading. Hours
+    that have already passed on the first day count nothing, and the current
+    hour only counts runs from ``start`` onward.
+    """
+    schedule = parse(expression)
+    if not isinstance(start, datetime):
+        raise CronError("The current time could not be read.")
+    begin = _first_candidate(start)
+    first_day = begin.replace(hour=0, minute=0)
+    minutes = sorted(schedule.minute.values)
+    rows = []
+    biggest = 0
+    total = 0
+    for offset in range(int(days)):
+        day = first_day + timedelta(days=offset)
+        counts = [0] * 24
+        if day.month in schedule.month.values and _day_matches(schedule, day):
+            for hour in schedule.hour.values:
+                counts[hour] = sum(
+                    1 for minute in minutes if day.replace(hour=hour, minute=minute) >= begin
+                )
+        biggest = max([biggest] + counts)
+        total += sum(counts)
+        rows.append((day, counts))
+    return {
+        "days": [
+            {
+                "label": f"{DOW_NAMES[_cron_weekday(day)][:3]} {MONTH_NAMES[day.month][:3]} {day.day}",
+                "counts": counts,
+                "levels": [_heat_level(count, biggest) for count in counts],
+            }
+            for day, counts in rows
+        ],
+        "total": total,
+        "busiest": biggest,
+        "summary": _heat_summary(total, biggest, int(days)),
+    }
+
+
+def _heat_level(count, biggest):
+    if count <= 0 or biggest <= 0:
+        return 0
+    return max(1, -(-4 * count // biggest))
+
+
+def _heat_summary(total, biggest, days):
+    span = "today" if days == 1 else f"in the next {days} days"
+    if total == 0:
+        return f"No runs {span}."
+    noun = "run" if total == 1 else "runs"
+    text = f"{total:,} {noun} {span}"
+    if biggest > 1:
+        text += f", up to {biggest:,} in a single hour"
+    return text + "."
+
+
+def read_week(expression, year, month, day, hour, minute, second, days=7):
+    """Return a JSON string with the week heat strip for the page."""
+    try:
+        start = datetime(int(year), int(month), int(day), int(hour), int(minute), int(second))
+        heat = week_heat(expression, start, int(days))
+    except CronError as exc:
+        return json.dumps({"ok": False, "error": str(exc)})
+    except (TypeError, ValueError):
+        return json.dumps({"ok": False, "error": "The current time could not be read."})
+    heat["ok"] = True
+    return json.dumps(heat)
+
+
 def parse(expression):
     text = _clean(expression)
     parts = text.split()

@@ -6,6 +6,8 @@ Use it at <https://unicornkiller42.github.io/cron-reader/>.
 
 ## Use the page
 
+Below the next five runs, a heat strip shows the next seven days hour by hour. Darker squares are busier hours, and hovering a square tells you how many runs fall in it.
+
 The schedule box starts as `*/15 9-17 * * 1-5`. Change it, or click an example. The five fields are:
 
 ```text

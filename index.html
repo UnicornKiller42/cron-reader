@@ -143,6 +143,56 @@
       color: var(--danger);
     }
 
+    #week { margin-top: 1.35rem; }
+
+    #week-summary {
+      margin: 0.1rem 0 0.7rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .heat {
+      display: grid;
+      grid-template-columns: 4.6rem repeat(24, minmax(0, 1fr));
+      gap: 2px;
+      align-items: center;
+    }
+
+    .heat-day {
+      font-size: 0.8rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .heat-hour {
+      grid-column: span 6;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .cell {
+      aspect-ratio: 1;
+      min-height: 8px;
+      border-radius: 2px;
+      background: var(--chip);
+    }
+
+    .l1 { background: #bfdccb; }
+    .l2 { background: #7fbb98; }
+    .l3 { background: #3f9366; }
+    .l4 { background: var(--accent); }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      margin: 0.7rem 0 0;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .legend .cell { width: 0.8rem; min-height: 0; }
+
     #loading { margin: 0; }
 
     .note { margin-top: 1.5rem; }
@@ -178,6 +228,12 @@
           <p id="zone"></p>
           <ol id="runs"></ol>
         </div>
+        <div id="week" hidden>
+          <h2>The next 7 days, hour by hour</h2>
+          <p id="week-summary"></p>
+          <div id="heat" class="heat" role="img" aria-label=""></div>
+          <p class="legend" aria-hidden="true">Fewer <span class="cell l1"></span><span class="cell l2"></span><span class="cell l3"></span><span class="cell l4"></span> More</p>
+        </div>
       </div>
     </section>
     <p class="note">The schedule is read on this page. Nothing you type is sent anywhere.</p>
@@ -194,10 +250,14 @@
     const upcoming = document.querySelector("#upcoming");
     const runs = document.querySelector("#runs");
     const zone = document.querySelector("#zone");
+    const week = document.querySelector("#week");
+    const weekSummary = document.querySelector("#week-summary");
+    const heat = document.querySelector("#heat");
     const pyodideIndex = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 
     let ready = false;
     let reader = null;
+    let weekReader = null;
 
     zone.textContent = "Times shown in " + localZoneName() + ".";
 
@@ -227,6 +287,7 @@
     function showProblem(message) {
       summary.hidden = true;
       upcoming.hidden = true;
+      week.hidden = true;
       errorBox.hidden = false;
       errorBox.textContent = message;
       input.setAttribute("aria-invalid", "true");
@@ -244,6 +305,65 @@
         item.textContent = text;
         runs.appendChild(item);
       });
+    }
+
+    function pad(number) {
+      return String(number).padStart(2, "0");
+    }
+
+    function showWeek(data) {
+      weekSummary.textContent = data.summary;
+      heat.setAttribute("aria-label", data.summary);
+      heat.replaceChildren();
+      heat.appendChild(document.createElement("span"));
+      [0, 6, 12, 18].forEach((hour) => {
+        const mark = document.createElement("span");
+        mark.className = "heat-hour";
+        mark.textContent = pad(hour) + ":00";
+        heat.appendChild(mark);
+      });
+      data.days.forEach((day) => {
+        const name = document.createElement("span");
+        name.className = "heat-day";
+        name.textContent = day.label;
+        heat.appendChild(name);
+        day.counts.forEach((count, hour) => {
+          const cell = document.createElement("span");
+          cell.className = "cell l" + day.levels[hour];
+          cell.title = day.label + ", " + pad(hour) + ":00 to " + pad(hour) + ":59: " +
+            (count === 0 ? "no runs" : count + (count === 1 ? " run" : " runs"));
+          heat.appendChild(cell);
+        });
+      });
+      week.hidden = false;
+    }
+
+    function evaluateWeek(now) {
+      try {
+        const raw = weekReader(
+          input.value,
+          now.getFullYear(),
+          now.getMonth() + 1,
+          now.getDate(),
+          now.getHours(),
+          now.getMinutes(),
+          now.getSeconds(),
+          7
+        );
+        const text = String(raw);
+        if (raw && typeof raw.destroy === "function") {
+          raw.destroy();
+        }
+        const data = JSON.parse(text);
+        if (data && data.ok) {
+          showWeek(data);
+          return;
+        }
+      } catch (ignore) {
+        week.hidden = true;
+        return;
+      }
+      week.hidden = true;
     }
 
     function evaluate() {
@@ -277,6 +397,7 @@
         return;
       }
       showSchedule(data);
+      evaluateWeek(new Date());
     }
 
     document.querySelector("#schedule-form").addEventListener("submit", (event) => {
@@ -294,13 +415,16 @@
 
     async function start() {
       try {
+        const source = fetch("cron_reader.py").then((response) => {
+          if (!response.ok) {
+            throw new Error("missing python");
+          }
+          return response.text();
+        });
         const pyodide = await loadPyodide({ indexURL: pyodideIndex });
-        const response = await fetch("cron_reader.py");
-        if (!response.ok) {
-          throw new Error("missing python");
-        }
-        await pyodide.runPythonAsync(await response.text());
+        await pyodide.runPythonAsync(await source);
         reader = pyodide.globals.get("read_schedule");
+        weekReader = pyodide.globals.get("read_week");
         ready = true;
         loading.hidden = true;
         answer.hidden = false;

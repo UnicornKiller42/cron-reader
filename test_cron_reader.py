@@ -4,7 +4,7 @@ import json
 import unittest
 from datetime import datetime
 
-from cron_reader import CronError, describe, next_runs, read_schedule
+from cron_reader import CronError, describe, next_runs, read_schedule, read_week, week_heat
 
 
 CANONICAL = "Every 15 minutes, from 09:00 to 17:59, Monday to Friday"
@@ -314,6 +314,109 @@ class ReadScheduleTests(unittest.TestCase):
         payload = json.loads(read_schedule("0 0 31 2 *", "2026", "1", "1", "0", "0", "0", "1"))
         self.assertFalse(payload["ok"])
         self.assertIn("does not run", payload["error"])
+
+
+class WeekHeatTests(unittest.TestCase):
+    # Monday, November 30, 2026 at 08:00
+    START = datetime(2026, 11, 30, 8, 0, 0)
+
+    def test_weekday_morning_has_one_run_on_each_weekday(self):
+        heat = week_heat("0 9 * * 1-5", self.START)
+        self.assertEqual(len(heat["days"]), 7)
+        self.assertEqual(
+            [day["label"] for day in heat["days"]],
+            ["Mon Nov 30", "Tue Dec 1", "Wed Dec 2", "Thu Dec 3", "Fri Dec 4", "Sat Dec 5", "Sun Dec 6"],
+        )
+        for index, day in enumerate(heat["days"]):
+            expected = 1 if index < 5 else 0
+            self.assertEqual(day["counts"][9], expected)
+            self.assertEqual(sum(day["counts"]), expected)
+        self.assertEqual(heat["total"], 5)
+        self.assertEqual(heat["summary"], "5 runs in the next 7 days.")
+
+    def test_work_hours_example_counts_four_runs_per_hour(self):
+        heat = week_heat("*/15 9-17 * * 1-5", self.START)
+        monday = heat["days"][0]
+        self.assertEqual(monday["counts"][8], 0)
+        self.assertEqual(monday["counts"][9:18], [4] * 9)
+        self.assertEqual(monday["levels"][9], 4)
+        self.assertEqual(heat["total"], 5 * 36)
+        self.assertEqual(heat["busiest"], 4)
+        self.assertEqual(sum(heat["days"][5]["counts"]), 0)
+
+    def test_hours_before_now_do_not_count(self):
+        start = datetime(2026, 11, 30, 10, 30, 0)
+        heat = week_heat("0 * * * *", start)
+        today = heat["days"][0]["counts"]
+        self.assertEqual(today[:11], [0] * 11)
+        self.assertEqual(today[11:], [1] * 13)
+        self.assertEqual(heat["days"][1]["counts"], [1] * 24)
+
+    def test_current_hour_counts_only_the_rest_of_it(self):
+        start = datetime(2026, 11, 30, 10, 30, 0)
+        heat = week_heat("*/15 * * * *", start)
+        self.assertEqual(heat["days"][0]["counts"][10], 2)
+        self.assertEqual(heat["days"][0]["counts"][11], 4)
+
+    def test_run_on_the_exact_start_minute_counts(self):
+        heat = week_heat("0 8 * * *", self.START)
+        self.assertEqual(heat["days"][0]["counts"][8], 1)
+
+    def test_every_minute_fills_the_week(self):
+        heat = week_heat("* * * * *", datetime(2026, 11, 30, 0, 0, 0))
+        self.assertEqual(heat["total"], 7 * 24 * 60)
+        self.assertEqual(heat["busiest"], 60)
+        self.assertEqual(heat["summary"], "10,080 runs in the next 7 days, up to 60 in a single hour.")
+        self.assertEqual(set(heat["days"][3]["levels"]), {4})
+
+    def test_levels_scale_from_one_to_four(self):
+        heat = week_heat("0,30 9 * * *", self.START)
+        self.assertEqual(heat["days"][1]["levels"][9], 4)
+        heat = week_heat("0 9 * * *", self.START)
+        self.assertEqual(heat["days"][1]["levels"][9], 4)
+        self.assertEqual(heat["days"][1]["levels"][10], 0)
+
+    def test_month_limit_is_respected(self):
+        heat = week_heat("0 0 * JAN *", self.START)
+        self.assertEqual(heat["total"], 0)
+        self.assertEqual(heat["summary"], "No runs in the next 7 days.")
+
+    def test_day_of_month_and_day_of_week_use_either_match(self):
+        heat = week_heat("0 6 1 * 5", self.START)
+        busy = [day["label"] for day in heat["days"] if day["counts"][6]]
+        self.assertEqual(busy, ["Tue Dec 1", "Fri Dec 4"])
+
+    def test_single_run_is_singular(self):
+        heat = week_heat("0 9 4 12 *", self.START)
+        self.assertEqual(heat["summary"], "1 run in the next 7 days.")
+
+    def test_crosses_month_and_year_end(self):
+        heat = week_heat("0 0 * * *", datetime(2026, 12, 29, 12, 0, 0))
+        self.assertEqual(
+            [day["label"] for day in heat["days"]],
+            ["Tue Dec 29", "Wed Dec 30", "Thu Dec 31", "Fri Jan 1", "Sat Jan 2", "Sun Jan 3", "Mon Jan 4"],
+        )
+
+    def test_bad_input(self):
+        with self.assertRaises(CronError):
+            week_heat("60 * * * *", self.START)
+        with self.assertRaises(CronError):
+            week_heat("0 9 * * *", "now")
+
+    def test_read_week_payload(self):
+        payload = json.loads(read_week("0 9 * * 1-5", 2026, 11, 30, 8, 0, 0))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["total"], 5)
+        self.assertEqual(len(payload["days"]), 7)
+        self.assertEqual(len(payload["days"][0]["levels"]), 24)
+
+    def test_read_week_errors(self):
+        payload = json.loads(read_week("60 * * * *", 2026, 11, 30, 0, 0, 0))
+        self.assertEqual(
+            payload, {"ok": False, "error": 'The minute field "60" is outside 0 to 59.'}
+        )
+        payload = json.loads(read_week("0 9 * * *", "x", 1, 1, 0, 0, 0))
+        self.assertFalse(payload["ok"])
 
 
 if __name__ == "__main__":
