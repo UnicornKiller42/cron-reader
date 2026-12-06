@@ -77,10 +77,17 @@
       border-color: var(--accent);
     }
 
-    .hint, .note, #zone {
+    .hint, .note, #zone, .share {
       margin: 0.45rem 0 0;
       color: var(--muted);
       font-size: 0.95rem;
+    }
+
+    .share {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
     }
 
     .examples-label { margin-top: 1.15rem; }
@@ -207,6 +214,11 @@
       <label for="schedule">Schedule</label>
       <input id="schedule" name="schedule" value="*/15 9-17 * * 1-5" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p class="hint">Minute, hour, day of the month, month, and day of the week.</p>
+      <p class="share">
+        The address updates as you type, so you can bookmark or share this schedule.
+        <button type="button" id="copy-link">Copy link</button>
+        <span id="copy-status" hidden></span>
+      </p>
       <p class="examples-label" id="examples-label">Examples</p>
       <div class="examples" role="group" aria-labelledby="examples-label">
         <button type="button" data-expr="* * * * *">Every minute</button>
@@ -254,12 +266,46 @@
     const weekSummary = document.querySelector("#week-summary");
     const heat = document.querySelector("#heat");
     const pyodideIndex = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+    const copyLink = document.querySelector("#copy-link");
+    const copyStatus = document.querySelector("#copy-status");
+    const DEFAULT_SCHEDULE = "*/15 9-17 * * 1-5";
 
     let ready = false;
     let reader = null;
     let weekReader = null;
 
     zone.textContent = "Times shown in " + localZoneName() + ".";
+
+    function scheduleFromHash() {
+      const raw = window.location.hash.slice(1);
+      if (!raw) {
+        return DEFAULT_SCHEDULE;
+      }
+      try {
+        const decoded = decodeURIComponent(raw.replace(/\+/g, " ")).trim();
+        return decoded || DEFAULT_SCHEDULE;
+      } catch (ignore) {
+        return DEFAULT_SCHEDULE;
+      }
+    }
+
+    function writeHash(expr) {
+      const trimmed = String(expr).trim();
+      const nextHash = trimmed ? "#" + encodeURIComponent(trimmed) : "";
+      const nextUrl = window.location.pathname + window.location.search + nextHash;
+      const current = window.location.pathname + window.location.search + window.location.hash;
+      if (current === nextUrl) {
+        return;
+      }
+      history.replaceState(null, "", nextUrl);
+    }
+
+    function loadFromHash() {
+      input.value = scheduleFromHash();
+    }
+
+    loadFromHash();
+    writeHash(input.value);
 
     function localZoneName() {
       let zoneId = "your local timezone";
@@ -367,6 +413,7 @@
     }
 
     function evaluate() {
+      writeHash(input.value);
       if (!ready) {
         return;
       }
@@ -411,6 +458,40 @@
         input.focus();
         evaluate();
       });
+    });
+    window.addEventListener("hashchange", () => {
+      loadFromHash();
+      evaluate();
+    });
+    copyLink.addEventListener("click", async () => {
+      writeHash(input.value);
+      const url = window.location.href;
+      let ok = false;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(url);
+          ok = true;
+        } catch (ignore) {
+          ok = false;
+        }
+      }
+      if (!ok) {
+        try {
+          const helper = document.createElement("textarea");
+          helper.value = url;
+          helper.setAttribute("readonly", "");
+          helper.style.position = "fixed";
+          helper.style.left = "-9999px";
+          document.body.appendChild(helper);
+          helper.select();
+          ok = document.execCommand("copy");
+          helper.remove();
+        } catch (ignore) {
+          ok = false;
+        }
+      }
+      copyStatus.hidden = false;
+      copyStatus.textContent = ok ? "Copied." : url;
     });
 
     async function start() {

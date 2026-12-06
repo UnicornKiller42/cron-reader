@@ -8,7 +8,7 @@ Use it at <https://unicornkiller42.github.io/cron-reader/>.
 
 Below the next five runs, a heat strip shows the next seven days hour by hour. Darker squares are busier hours, and hovering a square tells you how many runs fall in it.
 
-The schedule box starts as `*/15 9-17 * * 1-5`. Change it, or click an example. The five fields are:
+The schedule box starts as `*/15 9-17 * * 1-5`. Change it, or click an example. The address updates as you type, so you can bookmark or share a schedule, and Copy link copies that address. Opening a link with a schedule in the hash loads it. The five fields are:
 
 ```text
 minute  hour  day-of-month  month  day-of-week
