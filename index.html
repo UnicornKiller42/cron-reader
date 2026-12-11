@@ -240,8 +240,8 @@
     <form id="schedule-form">
       <label for="schedule">Schedule</label>
       <div class="fields" aria-hidden="true">
-        <span class="fv">30</span>
-        <span class="fv">8</span>
+        <span class="fv">*/15</span>
+        <span class="fv">9-17</span>
         <span class="fv">*</span>
         <span class="fv">*</span>
         <span class="fv">1-5</span>
@@ -294,6 +294,7 @@
   <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
   <script>
     const input = document.querySelector("#schedule");
+    const fieldSlots = document.querySelectorAll(".fields .fv");
     const loading = document.querySelector("#loading");
     const answer = document.querySelector("#answer");
     const summary = document.querySelector("#summary");
@@ -343,7 +344,16 @@
       input.value = scheduleFromHash();
     }
 
+    function showFieldGuide() {
+      const text = input.value.trim();
+      const parts = text ? text.split(/\s+/) : [];
+      fieldSlots.forEach((slot, index) => {
+        slot.textContent = index < parts.length ? parts[index] : "-";
+      });
+    }
+
     loadFromHash();
+    showFieldGuide();
     writeHash(input.value);
 
     function localZoneName() {
@@ -452,6 +462,7 @@
     }
 
     function evaluate() {
+      showFieldGuide();
       writeHash(input.value);
       if (!ready) {
         return;
